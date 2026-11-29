@@ -43,11 +43,7 @@ public static class Program
         builder.Host.UseLamar();
         bool isIntegrationTest = builder.Environment.IsEnvironment("IntegrationTest");
         builder.WebHost.UseKestrel();
-        if (!isIntegrationTest)
-        {
-            builder.WebHost.ConfigureTransactionProcessingHttps();
-        }
-
+        
         builder.Logging.AddConsole();
         builder.Logging.AddNLog();
 
@@ -73,10 +69,11 @@ public static class Program
             .AddJsonFile("/home/txnproc/config/appsettings.local.json", optional: true, reloadOnChange: true)
             .AddEnvironmentVariables();
 
-        if (isIntegrationTest)
-        {
-            builder.WebHost.UseUrls($"{System.Uri.UriSchemeHttp}://*:5010");
-        }
+
+        builder.WebHost.ConfigureTransactionProcessingHttps();
+        builder.WebHost.ConfigureKestrel(options => {
+            options.ListenAnyIP(5010, listenOptions => listenOptions.UseHttps());
+        });
 
         ConfigurationReader.Initialise(builder.Configuration);
         ConfigureSentry(builder);
