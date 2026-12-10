@@ -25,6 +25,7 @@ using System.Linq;
 using System.Reflection;
 using TransactionProcessing.ApiDefaults;
 using TransactionProcessing.CertificateDefaults;
+using TransactionProcessing.ConfigurationService;
 using TransactionProcessing.Shared.Extensions;
 using TransactionProcessing.Shared.General;
 using TransactionProcessing.Shared.Logger;
@@ -54,8 +55,7 @@ public static class Program
         builder.Logging.AddNLog();
 
         IConfigurationRoot root = builder.Configuration;
-        var existingProviders = root.Providers.ToHashSet();
-
+        
         // Now get the values from the config
         var trackedProviders = builder.Configuration.TrackConfigurationProviders(configuration =>
         {
@@ -170,76 +170,3 @@ public static class Program
         }
     }
 }
-
-/*
-public static class ConfigurationProviderExtensions {
-    public static IReadOnlySet<IConfigurationProvider> TrackConfigurationProviders(
-        this ConfigurationManager configuration,
-        Action<ConfigurationManager> configure) {
-        IConfigurationRoot root = configuration;
-        HashSet<IConfigurationProvider> existingProviders = root.Providers.ToHashSet();
-
-        configure(configuration);
-
-        return root.Providers
-                   .Where(provider => !existingProviders.Contains(provider))
-                   .ToHashSet();
-    }
-}
-
-
-public static class ConfigurationEndpointExtensions {
-    public static RouteHandlerBuilder MapConfigurationEndpoint(
-        this IEndpointRouteBuilder endpoints,
-        IEnumerable<IConfigurationProvider> trackedProviders) {
-        HashSet<IConfigurationProvider> tracked = trackedProviders.ToHashSet();
-
-        return endpoints.MapGet("/configuration", (IConfiguration configuration, HttpContext context) => {
-            context.Response.Headers.CacheControl = "no-store";
-
-            if (configuration is not IConfigurationRoot root) {
-                return Results.Problem("The application configuration root is unavailable.");
-            }
-
-            IConfigurationProvider[] providers = root.Providers.Reverse().ToArray();
-
-            IEnumerable<KeyValuePair<String, String>> settings = root
-                                                                 .AsEnumerable()
-                                                                 .Where(setting => {
-                                                                     IConfigurationProvider winningProvider = providers.FirstOrDefault(
-                                                                         provider => provider.TryGet(setting.Key, out _));
-
-                                                                     return winningProvider is not null && tracked.Contains(winningProvider);
-                                                                 });
-
-            using ConfigurationManager filtered = new ConfigurationManager();
-            filtered.AddInMemoryCollection(settings);
-
-            Dictionary<String, Object> json = filtered.GetChildren()
-                                                      .ToDictionary(section => section.Key, ToJsonValue);
-
-            return Results.Ok(json);
-        });
-    }
-
-    private static object? ToJsonValue(IConfigurationSection section) {
-        IConfigurationSection[] children = section.GetChildren().ToArray();
-
-        if (children.Length == 0) {
-            return section.Value;
-        }
-
-        bool isArray = children
-            .Select((child, index) =>
-                child.Key == index.ToString(CultureInfo.InvariantCulture))
-            .All(matches => matches);
-
-        if (isArray) {
-            return children.Select(ToJsonValue).ToArray();
-        }
-
-        return children.ToDictionary(child => child.Key, ToJsonValue);
-    }
-}
-
-*/
