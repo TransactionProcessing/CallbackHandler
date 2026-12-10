@@ -29,7 +29,7 @@ namespace CallbackHandler.Tests
             IConfigurationRoot configuration = this.SetupMemoryConfiguration();
 
             this.AddTestRegistrations(services, hostingEnvironment.Instance(), configuration);
-            services.AddCallbackHandlerRegistries(configuration);
+            services.AddCallbackHandlerRegistries(configuration, hostingEnvironment.Instance());
             Container container = new(services);
             container.AssertConfigurationIsValid(AssertMode.Full);
             StringSerialiser.Initialise(container.GetRequiredService<IStringSerialiser>());

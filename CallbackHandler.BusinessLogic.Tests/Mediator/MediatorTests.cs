@@ -42,7 +42,7 @@ public class MediatorTests
         IConfigurationRoot configurationRoot = new ConfigurationBuilder().AddInMemoryCollection(TestData.DefaultAppSettings).Build();
         
         this.AddTestRegistrations(services, hostingEnvironment.Instance(), configurationRoot);
-        services.AddCallbackHandlerRegistries(configurationRoot);
+        services.AddCallbackHandlerRegistries(configurationRoot, hostingEnvironment.Instance());
         Container container = new(services);
         container.AssertConfigurationIsValid(AssertMode.Full);
         StringSerialiser.Initialise(container.GetRequiredService<IStringSerialiser>());
