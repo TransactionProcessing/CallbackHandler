@@ -1,24 +1,31 @@
-using CallbackHandler.Endpoints;
 using CallbackHandler.Bootstrapper;
+using CallbackHandler.Endpoints;
 using HealthChecks.UI.Client;
 using Lamar;
 using Lamar.Microsoft.DependencyInjection;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using NLog;
 using NLog.Extensions.Logging;
 using Sentry.Extensibility;
-using System.Diagnostics.CodeAnalysis;
+using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using TransactionProcessing.ApiDefaults;
 using TransactionProcessing.CertificateDefaults;
+using TransactionProcessing.ConfigurationService;
 using TransactionProcessing.Shared.Extensions;
 using TransactionProcessing.Shared.General;
 using TransactionProcessing.Shared.Logger;
@@ -46,41 +53,46 @@ public static class Program
         
         builder.Logging.AddConsole();
         builder.Logging.AddNLog();
+        
+        // Now get the values from the config
+        IReadOnlySet<IConfigurationProvider> trackedProviders = builder.Configuration.TrackConfigurationProviders(configuration =>
+        {
+            if (isIntegrationTest == false) {
+                configuration.AddConfigurationService(options => {
+                    string? configServiceUrl = Environment.GetEnvironmentVariable("CONFIG_SERVICE_URL");
+                    string baseAddress = string.IsNullOrWhiteSpace(configServiceUrl)
+                        ? configuration["ConfigurationHost:BaseAddress"]!
+                        : configServiceUrl;
+                    options.BaseAddress = new Uri(baseAddress);
+                    options.ServiceId = configuration["ConfigurationHost:ServiceId"]!;
+                    options.ApiKey = configuration["ConfigurationHost:ApiKey"]!;
+                });
+            }
+            else {
+                configuration.AddInMemoryCollection(new Dictionary<string, string?> {
+                                                                                        ["HealthMonitoring:Service:ServiceId"] =  "callback-handler",
+                                                                                            ["HealthMonitoring:Service:Name"] = "Callback Handler"
+                });
+            }
 
-        IConfigurationRoot hostConfiguration = new ConfigurationBuilder()
-            .SetBasePath(basePath)
-            .AddJsonFile("hosting.json", optional: true)
-            .AddJsonFile("hosting.development.json", optional: true)
-            .AddEnvironmentVariables()
-            .AddInMemoryCollection(new Dictionary<string, string>
-            {
-                ["HealthMonitoring:Service:Version"] = Assembly.GetEntryAssembly()?.GetName().Version?.ToString() ?? "0.0.0.0"
-            })
-            .Build();
+            configuration.AddInMemoryCollection(new Dictionary<string, string?> {
+                                                                                    ["HealthMonitoring:Service:Version"] =
+                                                                                        Assembly.GetEntryAssembly()?.GetName().Version?.ToString() ?? "0.0.0.0"
+                                                                                });
 
-        builder.Configuration.AddConfiguration(hostConfiguration);
-        builder.Configuration.SetBasePath(basePath)
-            .AddJsonFile("hosting.json", optional: true)
-            .AddJsonFile($"hosting.{builder.Environment.EnvironmentName}.json", optional: true)
-            .AddJsonFile("/home/txnproc/config/appsettings.json", optional: true, reloadOnChange: true)
-            .AddJsonFile($"/home/txnproc/config/appsettings.{builder.Environment.EnvironmentName}.json", optional: true, reloadOnChange: true)
-            .AddJsonFile("appsettings.json", optional: true, reloadOnChange: true)
-            .AddJsonFile($"appsettings.{builder.Environment.EnvironmentName}.json", optional: true, reloadOnChange: true)
-            .AddJsonFile("/home/txnproc/config/appsettings.local.json", optional: true, reloadOnChange: true)
-            .AddEnvironmentVariables();
+            // Add any other sources you want the endpoint to include here.
 
-
-        builder.WebHost.ConfigureTransactionProcessingHttps();
-        builder.WebHost.ConfigureKestrel(options => {
-            options.ListenAnyIP(5010, listenOptions => listenOptions.UseHttps());
         });
-
+        builder.Configuration.AddEnvironmentVariables();
+        
+        builder.WebHost.ConfigureTransactionProcessingHttps();
+        
         ConfigurationReader.Initialise(builder.Configuration);
         ConfigureSentry(builder);
 
         builder.Host.ConfigureContainer<ServiceRegistry>((context, services) =>
         {
-            services.AddCallbackHandlerRegistries((IConfigurationRoot)context.Configuration);
+            services.AddCallbackHandlerRegistries(builder.Configuration, builder.Environment);
         });
 
         WebApplication app = builder.Build();
@@ -101,8 +113,10 @@ public static class Program
         app.AddRequestResponseLogging();
         app.AddExceptionHandler();
         app.UseRouting();
+        
 
         app.MapCallbackEndpoints();
+        app.MapConfigurationEndpoint(trackedProviders);
         app.MapHealthChecks("health", new HealthCheckOptions
         {
             Predicate = _ => true,
@@ -154,4 +168,3 @@ public static class Program
         }
     }
 }
-

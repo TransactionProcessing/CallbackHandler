@@ -1,5 +1,7 @@
 ﻿using Lamar;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using SecurityService.Client;
 using System;
 using System.Diagnostics.CodeAnalysis;
@@ -13,10 +15,13 @@ namespace CallbackHandler.Bootstrapper;
 [ExcludeFromCodeCoverage]
 public class ClientRegistry : ServiceRegistry
 {
-    public ClientRegistry() {
+    public ClientRegistry(IWebHostEnvironment environment) {
         this.AddHttpContextAccessor();
-        this.RegisterHttpClient<ISecurityServiceClient, SecurityServiceClient>();
-        this.RegisterHttpClient<ITransactionProcessorClient, TransactionProcessorClient>();
+
+        Boolean httpClientIgnoreCertificateErrors = environment.IsEnvironment("IntegrationTest");
+
+        this.RegisterHttpClient<ISecurityServiceClient, SecurityServiceClient>(ignoreCertificateErrors: httpClientIgnoreCertificateErrors);
+        this.RegisterHttpClient<ITransactionProcessorClient, TransactionProcessorClient>(ignoreCertificateErrors: httpClientIgnoreCertificateErrors);
 
         Func<String, String> resolver(IServiceProvider container) => serviceName => ConfigurationReader.GetBaseServerUri(serviceName).OriginalString;
         this.AddSingleton<Func<String, String>>(resolver);

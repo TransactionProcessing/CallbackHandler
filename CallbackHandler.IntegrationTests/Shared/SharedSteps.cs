@@ -61,12 +61,16 @@ namespace CallbackHandler.IntegrationTests.Shared
 
         [When(@"I send the requests to the callback handler for deposits")]
         public async Task WhenISendTheRequestsToTheCallbackHandlerForDeposits() {
-            
-            using HttpClient client = new();
+
+            var handler = new HttpClientHandler {
+                                                    ServerCertificateCustomValidationCallback =
+                                                        HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+                                                };
+            using HttpClient client = new(handler);
             foreach (var testingContextDeposit in this.TestingContext.Deposits)
             {
                 String requestUri =
-                    $"http://localhost:{this.TestingContext.DockerHelper.GetCallbackHandlerPort()}/api/callbacks";
+                    $"https://localhost:{this.TestingContext.DockerHelper.GetCallbackHandlerPort()}/api/callbacks";
                 HttpRequestMessage msg = new(HttpMethod.Post, requestUri);
                 var payload =  StringSerialiser.Serialise(testingContextDeposit);
 
@@ -87,11 +91,15 @@ namespace CallbackHandler.IntegrationTests.Shared
         [Then("the deposit records are recorded")]
         public async Task ThenTheDepositRecordsAreRecorded()
         {
-            using HttpClient client = new();
+            var handler = new HttpClientHandler {
+                                                    ServerCertificateCustomValidationCallback =
+                                                        HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+                                                };
+            using HttpClient client = new(handler);
             foreach (var sentCallback in this.TestingContext.SentCallbacks)
             {
                 String requestUri =
-                    $"http://localhost:{this.TestingContext.DockerHelper.GetCallbackHandlerPort()}/api/callbacks/{sentCallback.Key}";
+                    $"https://localhost:{this.TestingContext.DockerHelper.GetCallbackHandlerPort()}/api/callbacks/{sentCallback.Key}";
                 HttpRequestMessage msg = new(HttpMethod.Get, requestUri);
                 var response = await client.SendAsync(msg);
                 response.StatusCode.ShouldBe(HttpStatusCode.Created);
