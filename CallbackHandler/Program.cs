@@ -53,11 +53,9 @@ public static class Program
         
         builder.Logging.AddConsole();
         builder.Logging.AddNLog();
-
-        IConfigurationRoot root = builder.Configuration;
         
         // Now get the values from the config
-        var trackedProviders = builder.Configuration.TrackConfigurationProviders(configuration =>
+        IReadOnlySet<IConfigurationProvider> trackedProviders = builder.Configuration.TrackConfigurationProviders(configuration =>
         {
             if (isIntegrationTest == false) {
                 configuration.AddConfigurationService(options => {
