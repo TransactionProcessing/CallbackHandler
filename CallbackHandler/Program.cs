@@ -61,7 +61,11 @@ public static class Program
         {
             if (isIntegrationTest == false) {
                 configuration.AddConfigurationService(options => {
-                    options.BaseAddress = new Uri(configuration["ConfigurationHost:BaseAddress"]!);
+                    string? configServiceUrl = Environment.GetEnvironmentVariable("CONFIG_SERVICE_URL");
+                    string baseAddress = string.IsNullOrWhiteSpace(configServiceUrl)
+                        ? configuration["ConfigurationHost:BaseAddress"]!
+                        : configServiceUrl;
+                    options.BaseAddress = new Uri(baseAddress);
                     options.ServiceId = configuration["ConfigurationHost:ServiceId"]!;
                     options.ApiKey = configuration["ConfigurationHost:ApiKey"]!;
                 });
