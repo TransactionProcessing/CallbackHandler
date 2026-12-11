@@ -24,7 +24,7 @@ public class GenericSteps
     public async Task StartSystem()
     {
         // Initialise a logger
-        String scenarioName = this.ScenarioContext.ScenarioInfo.Title.Replace(" ", "");
+        String scenarioName = this.ScenarioContext.ScenarioInfo.Title.Replace(" ", String.Empty);
         NlogLogger logger = new();
         logger.Initialise(LogManager.GetLogger(scenarioName), scenarioName);
         LogManager.Setup().SetupLogFactory(setup =>
@@ -32,7 +32,7 @@ public class GenericSteps
 
         DockerServices dockerServices = DockerServices.SecurityService | DockerServices.TransactionProcessor | 
                                         DockerServices.CallbackHandler | DockerServices.KurrentDb |
-                                        DockerServices.SqlServer | DockerServices.TestHost;
+                                        DockerServices.SqlServer | DockerServices.TestHost | DockerServices.ConfigurationService; 
 
         this.TestingContext.DockerHelper = new DockerHelper();
         this.TestingContext.DockerHelper.Logger = logger;
