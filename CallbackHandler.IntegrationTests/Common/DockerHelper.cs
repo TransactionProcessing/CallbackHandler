@@ -29,6 +29,8 @@ public class DockerHelper : global::TransactionProcessing.Shared.IntegrationTest
             variables["ASPNETCORE_ENVIRONMENT"] = "IntegrationTest";
         }
 
+        variables["CONFIG_SERVICE_URL"] = $"https://{this.ConfigServiceContainerName}:{DockerPorts.ConfigServiceDockerPort}";
+
         return variables;
     }
 

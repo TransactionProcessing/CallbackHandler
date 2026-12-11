@@ -65,4 +65,10 @@
     </Content>
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="Sql\ConfigurationServiceSeed.sql">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
 </Project>

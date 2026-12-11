@@ -22,6 +22,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Reflection;
 using TransactionProcessing.ApiDefaults;
 using TransactionProcessing.CertificateDefaults;
@@ -57,23 +58,21 @@ public static class Program
         // Now get the values from the config
         IReadOnlySet<IConfigurationProvider> trackedProviders = builder.Configuration.TrackConfigurationProviders(configuration =>
         {
-            if (isIntegrationTest == false) {
-                configuration.AddConfigurationService(options => {
-                    string? configServiceUrl = Environment.GetEnvironmentVariable("CONFIG_SERVICE_URL");
-                    string baseAddress = string.IsNullOrWhiteSpace(configServiceUrl)
-                        ? configuration["ConfigurationHost:BaseAddress"]!
-                        : configServiceUrl;
-                    options.BaseAddress = new Uri(baseAddress);
-                    options.ServiceId = configuration["ConfigurationHost:ServiceId"]!;
-                    options.ApiKey = configuration["ConfigurationHost:ApiKey"]!;
-                });
-            }
-            else {
-                configuration.AddInMemoryCollection(new Dictionary<string, string?> {
-                                                                                        ["HealthMonitoring:Service:ServiceId"] =  "callback-handler",
-                                                                                            ["HealthMonitoring:Service:Name"] = "Callback Handler"
-                });
-            }
+            configuration.AddConfigurationService(options => {
+                string? configServiceUrl = Environment.GetEnvironmentVariable("CONFIG_SERVICE_URL");
+                string baseAddress = string.IsNullOrWhiteSpace(configServiceUrl)
+                    ? configuration["ConfigurationHost:BaseAddress"]!
+                    : configServiceUrl;
+                options.BaseAddress = new Uri(baseAddress);
+                options.ServiceId = configuration["ConfigurationHost:ServiceId"]!;
+                options.ApiKey = configuration["ConfigurationHost:ApiKey"]!;
+
+                if (isIntegrationTest) {
+                    options.HttpClient = new HttpClient(new HttpClientHandler {
+                        ServerCertificateCustomValidationCallback = (message, cert, chain, errors) => true
+                    });
+                }
+            });
 
             configuration.AddInMemoryCollection(new Dictionary<string, string?> {
                                                                                     ["HealthMonitoring:Service:Version"] =
