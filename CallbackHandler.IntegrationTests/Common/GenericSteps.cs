@@ -32,7 +32,8 @@ public class GenericSteps
 
         DockerServices dockerServices = DockerServices.SecurityService | DockerServices.TransactionProcessor | 
                                         DockerServices.CallbackHandler | DockerServices.KurrentDb |
-                                        DockerServices.SqlServer | DockerServices.TestHost | DockerServices.ConfigurationService; 
+                                        DockerServices.SqlServer | DockerServices.TestHost | DockerServices.ConfigurationService
+                                        | DockerServices.SubscriptionService; 
 
         this.TestingContext.DockerHelper = new DockerHelper();
         this.TestingContext.DockerHelper.Logger = logger;
