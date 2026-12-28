@@ -1,18 +1,17 @@
 using KurrentDB.Client;
+using Microsoft.Data.SqlClient;
 using SecurityService.Client;
 using SecurityService.DataTransferObjects;
 using TestHosts.Clients;
 using TransactionProcessing.Shared.IntegrationTesting;
+using TransactionProcessing.Shared.IntegrationTesting.TestContainers;
 using TransactionProcessing.Shared.Serialisation;
 using TransactionProcessing.UnionResults;
 using TransactionProcessor.Client;
-using TransactionProcessor.IntegrationTests.Common;
-using EndpointDefinition = TransactionProcessor.IntegrationTests.Common.EndpointDefinition;
-using SubscriptionConfigurationRequest = TransactionProcessor.IntegrationTests.Common.SubscriptionConfigurationRequest;
 
 namespace CallbackHandler.IntegrationTests.Common;
 
-public class DockerHelper : global::TransactionProcessing.Shared.IntegrationTesting.TestContainers.DockerHelper
+public class DockerHelper : global::TransactionProcessing.Shared.IntegrationTesting.Docker.NewDockerHelper
 {
     public DockerHelper() {
         StringSerialiser.Initialise(new SystemTextJsonSerializer(SystemTextJsonSerializer.GetDefaultJsonSerializerOptions()));
@@ -22,188 +21,180 @@ public class DockerHelper : global::TransactionProcessing.Shared.IntegrationTest
     public ITransactionProcessorClient TransactionProcessorClient;
     
     public KurrentDBProjectionManagementClient ProjectionManagementClient;
-
-    public override Dictionary<String, String> GetAdditionalVariables(ContainerType containerType)
-    {
-        Dictionary<String, String> variables = base.GetAdditionalVariables(containerType);
-        if (containerType == ContainerType.CallbackHandler)
-        {
-            variables["ASPNETCORE_ENVIRONMENT"] = "IntegrationTest";
-        }
-
-        variables["CONFIG_SERVICE_URL"] = $"https://{this.ConfigServiceContainerName}:{DockerPorts.ConfigServiceDockerPort}";
-
-        return variables;
-    }
-
+    
     public String AccessToken;
 
     public IAgencyBankingClient AgencyBankingClient;
-
-    public ICatchupServiceClient CatchupServiceClient;
-
+    
     public HttpClient TestHostHttpClient;
-    public override async Task CreateSubscriptions(CancellationToken cancellationToken)
-    {
-        String CatchupServiceBaseAddressResolver(String api) => $"https://127.0.0.1:{this.SubscriptionServicePort}";
-        HttpClientHandler clientHandler = new HttpClientHandler {
-                                                                    ServerCertificateCustomValidationCallback = (message,
-                                                                                                                 certificate2,
-                                                                                                                 arg3,
-                                                                                                                 arg4) =>
-                                                                    {
-                                                                        return true;
-                                                                    }
-                                                                };
-        HttpClient httpClient = new(clientHandler);
-        this.CatchupServiceClient = new CatchupServiceClient(CatchupServiceBaseAddressResolver, httpClient);
-
-        // First Step is to setup the endpoints
-        EndpointDefinition transactionProcessorEndpoint = new EndpointDefinition( "Transaction Processor", $"https://{this.TransactionProcessorContainerName}:5002/api/domainevents", IgnoreSslErrors: true);
-        EndpointDefinition fileProcessorEndpoint = new EndpointDefinition( "File Processor", $"https://{this.FileProcessorContainerName}:5009/api/domainevents", IgnoreSslErrors: true);
-        EndpointDefinition messagingServiceEndpoint = new EndpointDefinition( "Messaging Service", $"https://{this.MessagingServiceContainerName}:5006/api/domainevents", IgnoreSslErrors: true);
-
-        List<EndpointDefinition> endpointDefinitions = [transactionProcessorEndpoint, fileProcessorEndpoint, messagingServiceEndpoint];
-
-        var existingEndpoints = await this.CatchupServiceClient.GetEndpointsAsync(cancellationToken);
-
-        foreach (EndpointDefinition endpointDefinition in endpointDefinitions) {
-            if (existingEndpoints.Value.SingleOrDefault(x => x.Name == endpointDefinition.Name) == null) {
-                var result = await this.CatchupServiceClient.CreateEndpointAsync(endpointDefinition, cancellationToken);
-            }
+    protected override async Task<Result> CreateSubscription(EndpointDefinition endpointDefinition, String indexName, String tag, CancellationToken cancellationToken) {
+        if (endpointDefinition == null) {
+            return Results.Fail("Endpoint definition must not be null");
         }
 
-        // Refresh the list of endpoints now 
-        existingEndpoints = await this.CatchupServiceClient.GetEndpointsAsync(cancellationToken);
-
-        // Now create any secondary indexes
-        String merchantBalanceArchiveIndexName = "merchant-balance-archive-events";
-
-        List<(String IndexName, String endpointName, String tag)> subscriptions = [
-        ("$idx-ce-EstateAggregate", "Transaction Processor", "Main"),
-        ("$idx-ce-TransactionAggregate", "Transaction Processor", "Main"),
-        ("$idx-ce-SettlementAggregate", "Transaction Processor", "Main"),
-        ("$idx-ce-VoucherAggregate", "Transaction Processor", "Main"),
-        ("$idx-ce-FloatAggregate", "Transaction Processor", "Main"),
-        ("$idx-ce-MerchantStatementAggregate", "Transaction Processor", "Main"),
-        ("$idx-ce-SettlementAggregate", "Transaction Processor", "Main"),
-        ("$idx-ce-ContractAggregate", "Transaction Processor", "Main"),
-        ("$idx-ce-MerchantAggregate", "Transaction Processor", "Main"),
-        ("$idx-ce-CallbackMessageAggregate", "Transaction Processor", "Main"),
-        ("$idx-ce-ReconciliationAggregate", "Transaction Processor", "Main"),
-        ("$idx-ce-FileAggregate", "Transaction Processor", "Main"),
-        ("$idx-ce-FileImportLogAggregate", "Transaction Processor", "Main"),
-        ("$idx-ce-OperatorAggregate", "Transaction Processor", "Main"),
-
-        ("$idx-ce-TransactionAggregate", "Transaction Processor", "Domain"),
-        ("$idx-ce-SettlementAggregate", "Transaction Processor", "Domain"),
-        ("$idx-ce-FloatAggregate", "Transaction Processor", "Domain"),
-        ("$idx-ce-MerchantStatementForDateAggregate", "Transaction Processor", "Domain"),
-
-        ("$idx-ce-EstateAggregate", "Transaction Processor", "Ordered"),
-        ("$idx-ce-SettlementAggregate", "Transaction Processor", "Ordered"),
-        ("$idx-ce-VoucherAggregate", "Transaction Processor", "Ordered"),
-        ("$idx-ce-TransactionAggregate", "Transaction Processor", "Ordered"),
-        ("$idx-ce-MerchantStatementAggregate", "Transaction Processor", "Ordered"),
-        ($"$idx-user-{merchantBalanceArchiveIndexName}", "Transaction Processor", "Ordered"),
-
-        ("$idx-ce-FileAggregate", "File Processor", "Main"),
-        ("$idx-ce-FileImportLogAggregate", "File Processor", "Main"),
-
-        ("$idx-ce-EmailAggregate", "Messaging Service", "Main"),
-        ("$idx-ce-SMSAggregate", "Messaging Service", "Main"),
-        ];
-
-        foreach ((String IndexName, String endpointName, String tag) subscription in subscriptions) {
-            var endpoint = existingEndpoints.Value.SingleOrDefault(x => x.Name == subscription.endpointName);
-
-            String subscriptionId = $"{subscription.IndexName}_{subscription.endpointName}_{subscription.tag}";
-
-            var subscriptionConfigList = await this.CatchupServiceClient.GetSubscriptionConfigurationsAsync(cancellationToken);
-
-            if (subscriptionConfigList.Value.SingleOrDefault(x => x.SubscriptionId == subscriptionId) == null) {
-                SubscriptionConfigurationRequest subscriptionConfigurationRequest = new();
-                subscriptionConfigurationRequest = subscriptionConfigurationRequest with {
-                    ContinueOnParked = true,
-                    CheckpointBatchSize = 100,
-                    EndpointUrl = endpoint.Url,
-                    RetryDelaySeconds = 5,
-                    RetryMaxAttempts = 2,
-                    SecondaryIndexName = subscription.IndexName,
-                    SoftDeleteParked = true,
-                    SubscriptionId = subscriptionId,
-                    Tag = subscription.tag,
-                    TimeoutSeconds = 30,
-                };
-
-                var result = await this.CatchupServiceClient.CreateSubscriptionConfigurationAsync(subscriptionConfigurationRequest, cancellationToken);
-            }
+        if (this.SubscriptionServiceClient == null) {
+            return Results.Fail("SubscriptionServiceClient needs initialised");
         }
+
+        // Check if the endpoint exists already
+        SubscriptionApiResponse<IReadOnlyCollection<TransactionProcessing.Shared.IntegrationTesting.EndpointDefinition>> existingEndpoints = await this.SubscriptionServiceClient.GetEndpointsAsync(cancellationToken);
+        if (existingEndpoints.IsSuccessStatusCode == false) {
+            return Results.Fail($"Error getting existing endpoints Status Code = {existingEndpoints.StatusCode}");
+        }
+
+
+        if (existingEndpoints.Value.SingleOrDefault(s => s.Url == endpointDefinition.Url) == null) {
+            // Need to create a new endpoint here
+            SubscriptionApiResponse<TransactionProcessing.Shared.IntegrationTesting.EndpointDefinition> result = await this.SubscriptionServiceClient.CreateEndpointAsync(endpointDefinition, cancellationToken);
+            if (result.IsSuccessStatusCode == false)
+                return Results.Fail($"Error creating endpoint name {endpointDefinition.Name} Status Code = {result.StatusCode}");
+        }
+
+        String subscriptionId = $"{indexName}_{endpointDefinition.Name}_{tag}";
+
+        SubscriptionApiResponse<IReadOnlyCollection<SubscriptionDefinition>> subscriptionConfigList = await this.SubscriptionServiceClient.GetSubscriptionConfigurationsAsync(cancellationToken);
+
+        if (!subscriptionConfigList.IsSuccessStatusCode)
+            return Results.Fail($"Error getting subscription configurations Status Code = {subscriptionConfigList.StatusCode}");
+
+        if (subscriptionConfigList.Value.SingleOrDefault(x => x.SubscriptionId == subscriptionId) == null) {
+            SubscriptionConfigurationRequest subscriptionConfigurationRequest = new();
+            subscriptionConfigurationRequest = subscriptionConfigurationRequest with {
+                ContinueOnParked = true,
+                CheckpointBatchSize = 100,
+                EndpointUrl = endpointDefinition.Url,
+                RetryDelaySeconds = 5,
+                RetryMaxAttempts = 2,
+                SecondaryIndexName = indexName,
+                SoftDeleteParked = true,
+                SubscriptionId = subscriptionId,
+                Tag = tag,
+                TimeoutSeconds = 60,
+            };
+
+            SubscriptionApiResponse<SubscriptionDefinition> result = await this.SubscriptionServiceClient.CreateSubscriptionConfigurationAsync(subscriptionConfigurationRequest, cancellationToken);
+            if (result.IsSuccessStatusCode == false)
+                return Results.Fail($"Error subscription configuration id {subscriptionConfigurationRequest.SubscriptionId} Status Code = {result.StatusCode}");
+        }
+
+        return Results.Ok();
     }
+    
+    public override async Task StartContainersForScenarioRun(String scenarioName, DockerServices dockerServices, CancellationToken cancellationToken) {
+        this.HostTraceFolder = Path.Combine(Directory.GetCurrentDirectory(), "trace");
+        await base.StartContainersForScenarioRun(scenarioName, dockerServices, cancellationToken);
 
-    protected override List<String> GetRequiredProjections()
-    {
-        List<String> requiredProjections = new List<String>();
+        // The shared helper's default subscription list does not include merchant schedules.
+        var endpoints = await this.SubscriptionServiceClient.GetEndpointsAsync(cancellationToken);
+        if (!endpoints.IsSuccessStatusCode) {
+            throw new InvalidOperationException($"Unable to get subscription endpoints: {endpoints.StatusCode}");
+        }
 
-        requiredProjections.Add("CallbackHandlerEnricher.js");
-        requiredProjections.Add("EstateAggregator.js");
-        requiredProjections.Add("MerchantAggregator.js");
-        requiredProjections.Add("MerchantBalanceCalculator.js");
-        requiredProjections.Add("MerchantBalanceProjection.js");
+        EndpointDefinition transactionProcessorEndpoint = endpoints.Value.Single(
+            endpoint => endpoint.Name == "Transaction Processor");
+        Result scheduleSubscription = await this.CreateSubscription(
+            transactionProcessorEndpoint, "$idx-ce-MerchantScheduleAggregate", "Main", cancellationToken);
+        if (!scheduleSubscription.IsSuccess()) {
+            throw new InvalidOperationException($"Unable to create merchant schedule subscription: {scheduleSubscription.GetErrorMessage()}");
+        }
 
-        return requiredProjections;
-    }
-
-    public Int32 GetCallbackHandlerPort()
-    {
-        return this.CallbackHandlerPort;
-    }
-
-    //protected virtual EventStoreClientSettings ConfigureLegacyEventstoreDbSettings(String username = "admin", String password = "changeit") {
-    //    String connectionString = $"esdb://{username}:{password}@127.0.0.1:{this.KurrentDbHttpPort}";
-
-    //    connectionString = this.IsSecureKurrentDb switch {
-    //                           true => $"{connectionString}?tls=true&tlsVerifyCert=false",
-    //                           _ => $"{connectionString}?tls=false&tlsVerifyCert=false"
-    //                       };
-
-    //    return EventStoreClientSettings.Create(connectionString);
-    //}
-
-
-    protected override async Task OnScenarioStarted(String scenarioName,
-                                                     DockerServices dockerServices, CancellationToken cancellationToken) {
-        await base.OnScenarioStarted(scenarioName, dockerServices, cancellationToken);
-
-        HttpClientHandler clientHandler = new HttpClientHandler {
-                                                                    ServerCertificateCustomValidationCallback = (message,
-                                                                                                                 certificate2,
-                                                                                                                 arg3,
-                                                                                                                 arg4) =>
-                                                                    {
-                                                                        return true;
-                                                                    }
-                                                                };
-        HttpClient httpClient = new(clientHandler);
         // Setup the base address resolvers
-        String SecurityServiceBaseAddressResolver(String api) => $"https://127.0.0.1:{this.SecurityServicePort}";
-        String TransactionProcessorBaseAddressResolver(String api) => $"https://127.0.0.1:{this.TransactionProcessorPort}";
-        String TestHostServiceBaseAddressResolver(String api) => $"https://127.0.0.1:{this.TestHostServicePort}";
-        
+        String SecurityServiceBaseAddressResolver(String api) => $"https://127.0.0.1:{this.HostPorts[ContainerType.SecurityService]}";
+        String TransactionProcessorBaseAddressResolver(String api) => $"https://127.0.0.1:{this.HostPorts[ContainerType.TransactionProcessor]}";
+        String TestHostServiceBaseAddressResolver(String api) => $"https://127.0.0.1:{this.HostPorts[ContainerType.TestHost]}";
+
+        HttpClientHandler clientHandler = new HttpClientHandler {
+            ServerCertificateCustomValidationCallback = (message,
+                                                         certificate2,
+                                                         arg3,
+                                                         arg4) =>
+            {
+                return true;
+            }
+        };
+        HttpClient httpClient = new(clientHandler);
         this.SecurityServiceClient = new SecurityServiceClient(SecurityServiceBaseAddressResolver, httpClient, Serialise, Deserialise);
         this.TransactionProcessorClient = new TransactionProcessorClient(TransactionProcessorBaseAddressResolver, httpClient, Serialise, Deserialise);
-        this.ProjectionManagementClient = new KurrentDBProjectionManagementClient(this.ConfigureKurrentDbSettings());
         this.TestHostHttpClient = new HttpClient(clientHandler);
-        this.TestHostHttpClient.BaseAddress = new Uri($"https://127.0.0.1:{this.TestHostServicePort}");
+        this.TestHostHttpClient.BaseAddress = new Uri($"https://127.0.0.1:{this.HostPorts[ContainerType.TestHost]}");
         this.AgencyBankingClient = new AgencyBankingClient(TestHostServiceBaseAddressResolver, httpClient, Serialise_CamelCase, this.Deserialise_CamelCase);
 
+        this.ProjectionManagementClient = new KurrentDBProjectionManagementClient(this.ConfigureKurrentDbSettings());
 
-        Result<TokenResponse> bootstrapToken = await this.SecurityServiceClient.GetToken("management-bootstrap", "management-bootstrap-secret", cancellationToken);
-        if (bootstrapToken.Value is not Success<TokenResponse> token || String.IsNullOrWhiteSpace(token.Value?.AccessToken))
-        {
-            throw new InvalidOperationException("Unable to obtain the integration-test management bootstrap token.");
+        Result<TokenResponse> bootstrapToken = await this.SecurityServiceClient.GetToken("management-bootstrap", "management-bootstrap-secret", CancellationToken.None);
+        
+        this.AccessToken = bootstrapToken switch {
+            Success<TokenResponse> success => success.Value.AccessToken,
+            _ => throw new InvalidOperationException("Unable to obtain the integration-test management bootstrap token.")
+        };
+    }
+    
+    public override async Task StopContainersForScenarioRun(DockerServices dockerServices) {
+        await base.StopContainersForScenarioRun(dockerServices).ConfigureAwait(false);
+
+        // Shared SQL can contain catalogs from multiple services for this scenario.
+        if (!this.UseSharedSql || this.SharedSql is null || this.TestId == Guid.Empty ||
+            this.Containers.Count != 0 || this.TestNetworks.Count != 0)
+            return;
+
+        SqlServerTestRunFixture sql = this.SharedSql;
+        SqlConnectionStringBuilder connectionString = new() {
+            DataSource = $"127.0.0.1,{sql.MappedPort}",
+            InitialCatalog = "master",
+            UserID = sql.UserName,
+            Password = sql.Password,
+            Encrypt = false,
+            Pooling = false,
+            ConnectTimeout = 10
+        };
+        String testIdMarker = $"-{this.TestId:D}";
+        List<String> databases = new();
+        await using SqlConnection connection = new(connectionString.ConnectionString);
+        await connection.OpenAsync(CancellationToken.None).ConfigureAwait(false);
+        await using (SqlCommand find = new("SELECT name FROM sys.databases WHERE CHARINDEX(@testIdMarker, name) > 0", connection)) {
+            find.Parameters.AddWithValue("@testIdMarker", testIdMarker);
+            await using SqlDataReader reader = await find.ExecuteReaderAsync().ConfigureAwait(false);
+            while (await reader.ReadAsync().ConfigureAwait(false)) {
+                String name = reader.GetString(0);
+                if (IsScenarioDatabase(name, this.TestId))
+                    databases.Add(name);
+            }
         }
-        this.AccessToken = token.Value.AccessToken;
+
+        List<Exception> errors = new();
+        foreach (String name in databases) {
+            try {
+                // Only catalogs with this scenario's ID and an optional resource GUID are eligible.
+                await using SqlCommand drop = new(@"
+DECLARE @sql nvarchar(max) = N'ALTER DATABASE ' + QUOTENAME(@name) +
+    N' SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE ' + QUOTENAME(@name);
+EXEC sys.sp_executesql @sql;", connection);
+                drop.Parameters.AddWithValue("@name", name);
+                drop.CommandTimeout = 120;
+                await drop.ExecuteNonQueryAsync().ConfigureAwait(false);
+                this.Trace($"Dropped scenario database [{name}]");
+            }
+            catch (Exception exception) {
+                errors.Add(new InvalidOperationException($"Failed to drop scenario database [{name}].", exception));
+            }
+        }
+
+        if (errors.Count > 0)
+            throw new AggregateException("Failed to clean up databases for the scenario.", errors);
+    }
+
+    internal static Boolean IsScenarioDatabase(String name, Guid testId) {
+        if (testId == Guid.Empty || String.IsNullOrEmpty(name))
+            return false;
+
+        String marker = $"-{testId:D}";
+        Int32 markerIndex = name.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (markerIndex <= 0)
+            return false;
+
+        String suffix = name.Substring(markerIndex + marker.Length);
+        return suffix.Length == 0 ||
+               (suffix.StartsWith("-", StringComparison.Ordinal) && Guid.TryParseExact(suffix.Substring(1), "D", out _));
     }
 
     String Serialise(Object arg)

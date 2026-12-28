@@ -7,6 +7,7 @@ using CallbackHandler.DataTransferObjects;
 using SecurityService.DataTransferObjects;
 using SecurityService.IntegrationTesting.Helpers;
 using Shouldly;
+using TransactionProcessing.Shared.IntegrationTesting;
 using TransactionProcessing.Shared.Serialisation;
 using TransactionProcessing.UnionResults;
 using TransactionProcessor.DataTransferObjects.Requests.Estate;
@@ -15,6 +16,7 @@ using TransactionProcessor.DataTransferObjects.Responses.Estate;
 using TransactionProcessor.DataTransferObjects.Responses.Merchant;
 using TransactionProcessor.IntegrationTesting.Helpers;
 using ClientDetails = CallbackHandler.IntegrationTests.Common.ClientDetails;
+using ReqnrollTableHelper = TransactionProcessor.IntegrationTesting.Helpers.ReqnrollTableHelper;
 
 namespace CallbackHandler.IntegrationTests.Shared
 {
@@ -70,7 +72,7 @@ namespace CallbackHandler.IntegrationTests.Shared
             foreach (var testingContextDeposit in this.TestingContext.Deposits)
             {
                 String requestUri =
-                    $"https://localhost:{this.TestingContext.DockerHelper.GetCallbackHandlerPort()}/api/callbacks";
+                    $"https://localhost:{this.TestingContext.DockerHelper.GetHostPort(ContainerType.CallbackHandler)}/api/callbacks";
                 HttpRequestMessage msg = new(HttpMethod.Post, requestUri);
                 var payload =  StringSerialiser.Serialise(testingContextDeposit);
 
@@ -99,7 +101,7 @@ namespace CallbackHandler.IntegrationTests.Shared
             foreach (var sentCallback in this.TestingContext.SentCallbacks)
             {
                 String requestUri =
-                    $"https://localhost:{this.TestingContext.DockerHelper.GetCallbackHandlerPort()}/api/callbacks/{sentCallback.Key}";
+                    $"https://localhost:{this.TestingContext.DockerHelper.GetHostPort(ContainerType.CallbackHandler)}/api/callbacks/{sentCallback.Key}";
                 HttpRequestMessage msg = new(HttpMethod.Get, requestUri);
                 var response = await client.SendAsync(msg);
                 response.StatusCode.ShouldBe(HttpStatusCode.Created);
