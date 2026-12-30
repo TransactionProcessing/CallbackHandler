@@ -47,9 +47,3 @@ jobs:
             cp "$report" "$directory/coverage.cobertura.xml"
           fi
         done
-
-    - name: Upload merged coverage to Codacy
-      uses: codacy/codacy-coverage-reporter-action@v1
-      with:
-        project-token: ${{ secrets.CODACY_PROJECT_TOKEN }}
-        coverage-reports: ./coverage/cob1/coverage.cobertura.xml,./coverage/cob2/coverage.cobertura.xml,./coverage/cob3/coverage.cobertura.xml
