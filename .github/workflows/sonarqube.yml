@@ -45,7 +45,9 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ] || [ "$GITHUB_EVENT_NAME" = "push" ]; then
             coverage_args+=(/d:sonar.cs.opencover.reportsPaths="TestResults/sonar/**/*opencover*.xml")
           fi
-          dotnet sonarscanner begin /k:"$SONAR_PROJECT_KEY" /o:"$SONAR_ORGANIZATION" /d:sonar.token="$SONAR_TOKEN" /d:sonar.verbose=true "${coverage_args[@]}"
+          dotnet sonarscanner begin /k:"$SONAR_PROJECT_KEY" /o:"$SONAR_ORGANIZATION" \
+            /d:sonar.token="$SONAR_TOKEN" /d:sonar.verbose=true \
+            /d:sonar.projectBaseDir="$GITHUB_WORKSPACE" "${coverage_args[@]}"
           dotnet build "CallbackHandler.sln" --configuration Release --no-restore
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ] || [ "$GITHUB_EVENT_NAME" = "push" ]; then
             mkdir -p TestResults/sonar
