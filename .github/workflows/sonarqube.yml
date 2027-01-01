@@ -47,7 +47,8 @@ jobs:
           fi
           dotnet sonarscanner begin /k:"$SONAR_PROJECT_KEY" /o:"$SONAR_ORGANIZATION" \
             /d:sonar.token="$SONAR_TOKEN" /d:sonar.verbose=true \
-            /d:sonar.projectBaseDir="$GITHUB_WORKSPACE" "${coverage_args[@]}"
+            /d:sonar.projectBaseDir="$GITHUB_WORKSPACE" \
+            /d:sonar.exclusions="CallbackHandlers.Models/**/*,CallbackHandler.DataTransferObjects/**/*,**/appsettings*.json,**/*.yml" "${coverage_args[@]}"
           dotnet build "CallbackHandler.sln" --configuration Release --no-restore
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ] || [ "$GITHUB_EVENT_NAME" = "push" ]; then
             mkdir -p TestResults/sonar
